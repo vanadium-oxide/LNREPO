@@ -1,151 +1,121 @@
-"""Export sequential novel chapters from Novelfire to a Word document."""
+import requests
+from bs4 import BeautifulSoup
+import os
+import time
 
-from __future__ import annotations
+# Define the target website
+URL = "https://novelfire.net/book/the-yun-familys-ninth-child-is-an-imp"
+MAX_CHAPTERS = 50  # Set the maximum number of chapters to scrape
+skip_phrases = ["If you find any errors (non-standard content, ads redirect, broken links, etc..), Please let us know so we can fix it as soon as possible."]
 
-import argparse
-import re
-import sys
-from pathlib import Path
+fileName = URL[27:]
 
-from docx import Document
-from selenium import webdriver
-from selenium.common.exceptions import (
-	NoSuchElementException,
-	StaleElementReferenceException,
-	TimeoutException,
-)
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
+try:
+  if os.path.exists(fileName):
+    print(f"Error: '{fileName}' already exists. Use overwrite=True to replace it.")
+  else:
+    with open(fileName, "x", encoding='utf-8') as file:
+      file.write("")
 
+      session = requests.Session()
+      response = session.get(URL, headers={'User-Agent': 'Mozilla/5.0'})
 
-DEFAULT_URL = (
-	"https://novelfire.net/book/the-yun-familys-ninth-child-is-an-imp/chapter-1"
-)
-CHAPTER_CONTAINER = (By.CSS_SELECTOR, "div.chapter-container")
-NEXT_SELECTORS = (
-	"a[rel='next']",
-	"a.next",
-	"a[aria-label*='next' i]",
-	"button[aria-label*='next' i]",
-)
+      if response.status_code == 200:
+        current_chapter = 1
+        scraped_content = BeautifulSoup(response.content, "html.parser")
 
+        title = scraped_content.find(class_="novel-title text2row").text.strip()
+        author = scraped_content.find(class_="author").find(class_="property-item").text.strip()
+        cover = scraped_content.find("figure", class_="cover").find("img")["src"]
+        chapters = int(scraped_content.find("div", class_="header-stats").find("span").find("strong").text.strip())
+        summary = scraped_content.find("div", class_="summary").text.strip()
 
-def parse_args() -> argparse.Namespace:
-	parser = argparse.ArgumentParser(
-		description="Copy sequential Novelfire chapters into a Word document."
-	)
-	parser.add_argument("--start-url", default=DEFAULT_URL)
-	parser.add_argument("--output", type=Path, default=Path("novel.docx"))
-	parser.add_argument(
-		"--max-chapters",
-		type=int,
-		help="Stop after this many chapters (useful for a small test run).",
-	)
-	parser.add_argument(
-		"--show-browser",
-		action="store_true",
-		help="Show Chrome instead of running headlessly.",
-	)
-	parser.add_argument("--timeout", type=int, default=30)
-	return parser.parse_args()
+        file.write(f"Title: {title} \n")
+        file.write(f"Author: {author} \n")
+        file.write(f"Cover: {cover} \n")
+        file.write(f"Chapters: {chapters} \n")
+        file.write(f"{summary} \n")
 
+      else:
+        print(f"Failed to retrieve data. Status code: {response.status_code}")
 
-def create_driver(show_browser: bool) -> webdriver.Chrome:
-	options = webdriver.ChromeOptions()
-	if not show_browser:
-		options.add_argument("--headless=new")
-	options.add_argument("--no-sandbox")
-	options.add_argument("--disable-dev-shm-usage")
-	options.add_argument("--disable-gpu")
-	options.add_argument("--remote-debugging-pipe")
-	options.add_argument("--window-size=1280,1800")
-	return webdriver.Chrome(options=options)
+      for current_chapter in range(1, min(chapters, MAX_CHAPTERS) + 1):
+        chapter_url = f"{URL}/chapter-{current_chapter}"
+        response = session.get(chapter_url, headers={'User-Agent': 'Mozilla/5.0'})
 
+        print(chapter_url)
+        time.sleep(1)
 
-def chapter_number(url: str, fallback: int) -> str:
-	match = re.search(r"/chapter-(\d+)(?:[/?#]|$)", url)
-	return match.group(1) if match else str(fallback)
+        scraped_content = BeautifulSoup(response.content, "html.parser")
+        chapter_title = scraped_content.find("span", class_="chapter-title").text.strip()
+        file.write(f"\n\n\n\n\n{chapter_title} \n")
+
+        chapter_content = scraped_content.find("div", id="chapter-container").find_all("p")
+
+        for paragraph in chapter_content:
+          if paragraph.text.strip() in skip_phrases:
+            continue
+          else:
+            file.write(f"{paragraph.text.strip()}\n")
+except FileExistsError:
+  print(f"Error: '{filename}' already exists.")
+except OSError as e:
+  print(f"File operation failed: {e}")
 
 
-def add_chapter(document: Document, container, number: str) -> None:
-	document.add_heading(f"Chapter {number}", level=1)
-	paragraphs = container.find_elements(By.CSS_SELECTOR, "p")
-	for paragraph in paragraphs:
-		text = paragraph.text.strip()
-		if text:
-			document.add_paragraph(text)
-	if not paragraphs:
-		text = container.text.strip()
-		if text:
-			document.add_paragraph(text)
+
+# 1. Look at Book information on main page
 
 
-def find_next_button(driver: webdriver.Chrome):
-	for selector in NEXT_SELECTORS:
-		try:
-			button = driver.find_element(By.CSS_SELECTOR, selector)
-			if button.is_displayed() and button.is_enabled():
-				return button
-		except NoSuchElementException:
-			continue
-
-	for element in driver.find_elements(By.CSS_SELECTOR, "a, button"):
-		try:
-			label = element.text.strip().lower()
-			if label in {"next", "next chapter", ">"}:
-				if element.is_displayed() and element.is_enabled():
-					return element
-		except StaleElementReferenceException:
-			continue
-	return None
 
 
-def scrape(args: argparse.Namespace) -> int:
-	document = Document()
-	driver = create_driver(args.show_browser)
-	wait = WebDriverWait(driver, args.timeout)
-	seen_urls: set[str] = set()
-	chapters = 0
+# def create_text_file(filename, content, overwrite=False):
+#     """
+#     Creates a text file with the given filename and writes the provided content.
+    
+#     :param filename: Name of the file to create (e.g., 'myfile.txt')
+#     :param content: String content to write into the file
+#     :param overwrite: If False, prevents overwriting an existing file
+#     """
+#     try:
+#         # Check if file exists and overwrite is disabled
+#         if not overwrite and os.path.exists(filename):
+#             print(f"Error: '{filename}' already exists. Use overwrite=True to replace it.")
+#             return
+        
+#         # Open file in write mode ('w') or exclusive creation mode ('x')
+#         mode = 'w' if overwrite else 'x'
+#         with open(filename, mode, encoding='utf-8') as file:
+#             file.write(content)
+        
+#         print(f"File '{filename}' created successfully.")
+    
+#     except FileExistsError:
+#         print(f"Error: '{filename}' already exists.")
+#     except OSError as e:
+#         print(f"File operation failed: {e}")
+    # 2. Parse the raw HTML content
+    #soup = BeautifulSoup(response.content, "html.parser")
+    
+    # 3. Find the container housing all the job cards
+    #paragraphs = soup.find(id="content")
+    
+    # 4. Extract individual job elements
+    # paragraphs = results.find_all("p")
 
-	try:
-		driver.get(args.start_url)
-		while args.max_chapters is None or chapters < args.max_chapters:
-			current_url = driver.current_url
-			if current_url in seen_urls:
-				print(f"Stopping: chapter URL repeated: {current_url}", file=sys.stderr)
-				break
-			seen_urls.add(current_url)
-
-			container = wait.until(EC.presence_of_element_located(CHAPTER_CONTAINER))
-			number = chapter_number(current_url, chapters + 1)
-			add_chapter(document, container, number)
-			chapters += 1
-			print(f"Copied chapter {number}: {current_url}")
-
-			next_button = find_next_button(driver)
-			if next_button is None:
-				print("Stopping: no next chapter button found.")
-				break
-
-			old_url = current_url
-			driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", next_button)
-			driver.execute_script("arguments[0].click();", next_button)
-			try:
-				wait.until(lambda browser: browser.current_url != old_url)
-			except TimeoutException:
-				print("Stopping: next button did not navigate to a new chapter.", file=sys.stderr)
-				break
-
-		if chapters == 0:
-			raise RuntimeError("No chapters were copied.")
-		args.output.parent.mkdir(parents=True, exist_ok=True)
-		document.save(args.output)
-		print(f"Saved {chapters} chapter(s) to {args.output}")
-		return 0
-	finally:
-		driver.quit()
+    #for paragraph in paragraphs:
+    #    print(paragraph.text.strip())
 
 
-if __name__ == "__main__":
-	raise SystemExit(scrape(parse_args()))
+
+    
+    # print(f"Found {len(paragraphs)} paragraphs in chapter:\n")
+    
+    # # 5. Loop through each card and extract text details
+    # for paragraph in paragraphs:
+    #     paragraph_content = paragraph.find("p")
+        
+    #     paragraph = paragraph_content.text.strip()
+        
+    #     print(f"Text: {paragraph}")
+
