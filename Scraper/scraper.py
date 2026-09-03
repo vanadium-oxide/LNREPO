@@ -10,10 +10,20 @@ skip_phrases = ["If you find any errors (non-standard content, ads redirect, bro
 
 fileName = URL[27:]
 
+os.makedirs(f"books/{fileName}", exist_ok=True)
+
+session = requests.Session()
+response = session.get(URL, headers={'User-Agent': 'Mozilla/5.0'})
+
+
 try:
   if os.path.exists(fileName):
     print(f"Error: '{fileName}' already exists. Use overwrite=True to replace it.")
   else:
+
+
+
+
     with open(fileName, "x", encoding='utf-8') as file:
       file.write("")
 
@@ -30,6 +40,7 @@ try:
         chapters = int(scraped_content.find("div", class_="header-stats").find("span").find("strong").text.strip())
         summary = scraped_content.find("div", class_="summary").text.strip()
 
+        os.makedirs(f"books/{title}")
         file.write(f"Title: {title} \n")
         file.write(f"Author: {author} \n")
         file.write(f"Cover: {cover} \n")
@@ -53,7 +64,7 @@ try:
             if paragraph.text.strip() in skip_phrases:
               continue
             else:
-              file.write(f"{paragraph.text.strip()}\n")
+              file.write(f"{paragraph.text.strip()}\n\n")
       else:
         print(f"Failed to retrieve data. Status code: {response.status_code}")
 except FileExistsError:
