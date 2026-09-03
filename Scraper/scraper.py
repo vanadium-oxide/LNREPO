@@ -5,7 +5,7 @@ import time
 
 # Define the target website
 URL = "https://novelfire.net/book/the-yun-familys-ninth-child-is-an-imp"
-MAX_CHAPTERS = 50  # Set the maximum number of chapters to scrape
+MAX_CHAPTERS = 100  # Set the maximum number of chapters to scrape
 skip_phrases = ["If you find any errors (non-standard content, ads redirect, broken links, etc..), Please let us know so we can fix it as soon as possible."]
 
 fileName = URL[27:]
@@ -36,27 +36,26 @@ try:
         file.write(f"Chapters: {chapters} \n")
         file.write(f"{summary} \n")
 
+        for current_chapter in range(1, min(chapters, MAX_CHAPTERS) + 1):
+          chapter_url = f"{URL}/chapter-{current_chapter}"
+          response = session.get(chapter_url, headers={'User-Agent': 'Mozilla/5.0'})
+  
+          print(chapter_url)
+          time.sleep(1)
+        
+          scraped_content = BeautifulSoup(response.content, "html.parser")
+          chapter_title = scraped_content.find("span", class_="chapter-title").text.strip()
+          file.write(f"\n\n\n\n\n{chapter_title} \n")
+  
+          chapter_content = scraped_content.find("div", id="chapter-container").find_all("p")
+  
+          for paragraph in chapter_content:
+            if paragraph.text.strip() in skip_phrases:
+              continue
+            else:
+              file.write(f"{paragraph.text.strip()}\n")
       else:
         print(f"Failed to retrieve data. Status code: {response.status_code}")
-
-      for current_chapter in range(1, min(chapters, MAX_CHAPTERS) + 1):
-        chapter_url = f"{URL}/chapter-{current_chapter}"
-        response = session.get(chapter_url, headers={'User-Agent': 'Mozilla/5.0'})
-
-        print(chapter_url)
-        time.sleep(1)
-
-        scraped_content = BeautifulSoup(response.content, "html.parser")
-        chapter_title = scraped_content.find("span", class_="chapter-title").text.strip()
-        file.write(f"\n\n\n\n\n{chapter_title} \n")
-
-        chapter_content = scraped_content.find("div", id="chapter-container").find_all("p")
-
-        for paragraph in chapter_content:
-          if paragraph.text.strip() in skip_phrases:
-            continue
-          else:
-            file.write(f"{paragraph.text.strip()}\n")
 except FileExistsError:
   print(f"Error: '{filename}' already exists.")
 except OSError as e:
